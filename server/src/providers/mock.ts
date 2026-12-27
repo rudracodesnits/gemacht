@@ -5,7 +5,7 @@ const MOCK_SONGS = [
     title: 'Blinding Lights',
     artist: 'The Weeknd',
     album: 'After Hours',
-    albumArt: 'https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36',
+    albumArt: null,
     releaseDate: '2020-03-20',
     durationMs: 200040,
     genres: ['synth-pop', 'electropop', 'new wave'],
@@ -19,7 +19,7 @@ const MOCK_SONGS = [
     title: 'Bohemian Rhapsody',
     artist: 'Queen',
     album: 'A Night at the Opera',
-    albumArt: 'https://i.scdn.co/image/ab67616d0000b273ce4f1737bc8a646c8c4bd25a',
+    albumArt: null,
     releaseDate: '1975-10-31',
     durationMs: 354320,
     genres: ['rock', 'progressive rock', 'hard rock'],
@@ -33,7 +33,7 @@ const MOCK_SONGS = [
     title: 'Get Lucky',
     artist: 'Daft Punk ft. Pharrell Williams',
     album: 'Random Access Memories',
-    albumArt: 'https://i.scdn.co/image/ab67616d0000b2739b9b36b0e22870b9f542d937',
+    albumArt: null,
     releaseDate: '2013-05-17',
     durationMs: 369000,
     genres: ['disco', 'funk', 'electronic'],
@@ -47,7 +47,7 @@ const MOCK_SONGS = [
     title: 'Stairway to Heaven',
     artist: 'Led Zeppelin',
     album: 'Led Zeppelin IV',
-    albumArt: 'https://i.scdn.co/image/ab67616d0000b273c8a11e48c91a982d086afc69',
+    albumArt: null,
     releaseDate: '1971-11-08',
     durationMs: 482000,
     genres: ['rock', 'hard rock', 'classic rock'],
@@ -61,7 +61,7 @@ const MOCK_SONGS = [
     title: 'Levitating',
     artist: 'Dua Lipa',
     album: 'Future Nostalgia',
-    albumArt: 'https://i.scdn.co/image/ab67616d0000b273d4daf28d55fe4197ede848be',
+    albumArt: null,
     releaseDate: '2020-03-27',
     durationMs: 203064,
     genres: ['pop', 'disco-pop', 'dance-pop'],
@@ -80,7 +80,7 @@ export class MockProvider implements MusicRecognitionProvider {
   private scenarioIndex = 0;
 
   /**
-   * Cycle through scenarios: success (3x), no_match (1x), error (1x).
+   * Cycle through three successes, one miss, two successes and one error.
    * This gives a realistic feel during development while covering all states.
    */
   private getNextScenario(): MockScenario {

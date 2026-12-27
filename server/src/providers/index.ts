@@ -9,7 +9,8 @@ export type ProviderName = 'mock' | 'acrcloud';
  * Reads from MUSIC_RECOGNITION_PROVIDER env var (defaults to 'mock').
  */
 export function createProvider(): MusicRecognitionProvider {
-  const providerName = (process.env['MUSIC_RECOGNITION_PROVIDER'] ?? 'mock') as ProviderName;
+  const providerName = (process.env['MUSIC_RECOGNITION_PROVIDER'] ??
+    'mock') as ProviderName;
 
   switch (providerName) {
     case 'mock':
@@ -17,7 +18,6 @@ export function createProvider(): MusicRecognitionProvider {
     case 'acrcloud':
       return new ACRCloudProvider();
     default:
-      console.warn(`Unknown provider "${providerName}", falling back to mock`);
-      return new MockProvider();
+      throw new Error('Unknown recognition provider');
   }
 }

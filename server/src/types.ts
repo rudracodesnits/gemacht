@@ -22,6 +22,7 @@ export type RecognitionStatus = 'success' | 'no_match' | 'error';
 
 export interface RecognitionResponse {
   status: RecognitionStatus;
+  code?: string;
   result: RecognitionResult | null;
   message: string;
 }
@@ -29,5 +30,9 @@ export interface RecognitionResponse {
 /** Provider interface — all recognition services implement this */
 export interface MusicRecognitionProvider {
   readonly name: string;
-  recognize(audioBuffer: Buffer, mimeType: string): Promise<RecognitionResponse>;
+  recognize(
+    audioBuffer: Buffer,
+    mimeType: string,
+    signal?: AbortSignal,
+  ): Promise<RecognitionResponse>;
 }

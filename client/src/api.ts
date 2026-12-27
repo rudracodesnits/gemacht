@@ -1,55 +1,86 @@
-import type { RecognitionApiResponse } from './types';
-
-const API_BASE = '/api';
-const RECOGNIZE_TIMEOUT = 30_000;
-
-export async function recognizeSong(audioBlob: Blob): Promise<RecognitionApiResponse> {
-  const formData = new FormData();
-  formData.append('audio', audioBlob, 'recording.webm');
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), RECOGNIZE_TIMEOUT);
-
-  try {
-    const response = await fetch(`${API_BASE}/recognize`, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-
-    if (response.status === 429) {
-      return {
-        status: 'error',
-        result: null,
-        message: 'Too many requests. Please wait a moment and try again.',
-      };
-    }
-
-    if (response.status === 413) {
-      return {
-        status: 'error',
-        result: null,
-        message: 'Audio recording is too large. Try a shorter recording.',
-      };
-    }
-
-    const data: RecognitionApiResponse = await response.json();
-    return data;
-  } catch (error: unknown) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      return {
-        status: 'error',
-        result: null,
-        message: 'Recognition request timed out. Please try again.',
-      };
-    }
-
+import type {
+  RecognitionApiResponse,
+  ErrorType,
+  RecognitionResult,
+} from './types';
+export function apiBase(url = '') {
+  return (
+    url
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/api$/, '') + '/api'
+  );
+}
+export const API_BASE = apiBase(import.meta.env.VITE_API_URL);
+export function validTrack(t: RecognitionResult) {
+  return (
+    !!t &&
+    typeof t.title === 'string' &&
+    !!t.title.trim() &&
+    typeof t.artist === 'string' &&
+    typeof t.album === 'string' &&
+    Array.isArray(t.genres) &&
+    t.genres.every((x) => typeof x === 'string') &&
+    !!t.externalLinks &&
+    typeof t.externalLinks === 'object' &&
+    [t.albumArt, t.releaseDate, ...Object.values(t.externalLinks)].every(
+      (x) => x == null || typeof x === 'string',
+    ) &&
+    (t.durationMs == null || Number.isFinite(t.durationMs)) &&
+    (!t.providerMetadata ||
+      Object.values(t.providerMetadata).every(
+        (v) => v == null || ['string', 'boolean', 'number'].includes(typeof v),
+      ))
+  );
+}
+export async function recognizeSong(
+  blob: Blob,
+  parent: AbortSignal,
+): Promise<RecognitionApiResponse> {
+  const fail = (code: ErrorType, message: string): RecognitionApiResponse => ({
+    code,
+    message,
+    status: 'error',
+    result: null,
+  });
+  if (!navigator.onLine)
     return {
-      status: 'error',
-      result: null,
-      message: 'Could not connect to the server. Check your connection and try again.',
+      ...fail('offline', 'Offline. Retry when connected.'),
+      requests: 0,
     };
-  } finally {
-    clearTimeout(timeoutId);
+  if (blob.type !== 'audio/wav')
+    return fail('unsupported', 'Expected a WAV sample.');
+  const body = new FormData();
+  body.append('audio', blob, 'sample.wav');
+  const deadline = AbortSignal.timeout(22000);
+  try {
+    const res = await fetch(API_BASE + '/recognize', {
+      method: 'POST',
+      body,
+      signal: AbortSignal.any([parent, deadline]),
+    });
+    if (res.status === 429) {
+      const data = await res.json().catch(() => null);
+      return {
+        ...fail('rate', 'Recognition limit reached. Try again later.'),
+        requests: data?.requests ?? 0,
+      };
+    }
+    if ([400, 413, 415].includes(res.status))
+      return fail('unsupported', 'Unsupported or damaged audio sample.');
+    const data = await res.json().catch(() => null);
+    if (
+      typeof data?.message === 'string' &&
+      (data.status === 'error' ||
+        (res.ok &&
+          (data.status === 'no_match' ||
+            (data.status === 'success' && validTrack(data.result)))))
+    )
+      return data;
+    return fail('server', 'Invalid recognition response.');
+  } catch {
+    return deadline.aborted
+      ? fail('timeout', 'Recognition timed out.')
+      : fail('network', 'Cannot reach gemacht. Check your connection.');
   }
 }

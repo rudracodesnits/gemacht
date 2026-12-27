@@ -2,8 +2,8 @@
 export type RecognitionState =
   | { phase: 'idle' }
   | { phase: 'requesting-mic' }
-  | { phase: 'listening'; startedAt: number; elapsed: number }
-  | { phase: 'processing' }
+  | { phase: 'listening'; elapsed: number; quality: string; duration: number }
+  | { phase: 'processing' | 'identifying' | 'waiting' }
   | { phase: 'success'; result: RecognitionResult }
   | { phase: 'no-match'; message: string }
   | { phase: 'error'; message: string; errorType: ErrorType };
@@ -15,10 +15,25 @@ export type ErrorType =
   | 'network'
   | 'timeout'
   | 'server'
-  | 'unknown';
+  | 'unknown'
+  | 'quality'
+  | 'credentials'
+  | 'provider'
+  | 'rate'
+  | 'offline';
 
 /** Normalized recognition result from API */
 export interface RecognitionResult {
+  providerMetadata?: {
+    provider?: string;
+    acrId?: string;
+    score?: number;
+    isrc?: string;
+    label?: string;
+    positionMs?: number;
+  };
+  recognizedAt?: number;
+  session?: string;
   title: string;
   artist: string;
   album: string;
@@ -36,18 +51,16 @@ export interface ExternalLinks {
 }
 
 /** History entry stored in localStorage */
-export interface HistoryEntry {
+export interface HistoryEntry extends RecognitionResult {
   id: string;
-  title: string;
-  artist: string;
-  album: string;
-  albumArt: string | null;
   recognizedAt: number;
-  externalLinks: ExternalLinks;
+  favorite?: boolean;
 }
-
 /** API response shape */
 export interface RecognitionApiResponse {
+  requests?: number;
+  code?: ErrorType;
+  provider?: string;
   status: 'success' | 'no_match' | 'error';
   result: RecognitionResult | null;
   message: string;

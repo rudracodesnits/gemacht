@@ -1,187 +1,231 @@
-import { useCallback, useRef, useState } from 'react';
-
-interface UseAudioRecorderReturn {
-  isRecording: boolean;
-  startRecording: () => Promise<MediaStream>;
-  stopRecording: () => Promise<Blob | null>;
-  cancelRecording: () => void;
-  error: string | null;
-  analyserNode: AnalyserNode | null;
-}
-
-const PREFERRED_MIME_TYPES = [
-  'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/ogg;codecs=opus',
-  'audio/mp4',
-];
-
-function getSupportedMimeType(): string {
-  for (const mime of PREFERRED_MIME_TYPES) {
-    if (MediaRecorder.isTypeSupported(mime)) {
-      return mime;
-    }
+import type { ErrorType } from '../types';
+export type MediaInput =
+  | 'mic'
+  | 'tab'
+  | { media: HTMLMediaElement; start: number; duration: number };
+export class CaptureError extends Error {
+  code: ErrorType;
+  constructor(code: ErrorType, message: string) {
+    super(message);
+    this.code = code;
   }
-  return '';
 }
-
-export function useAudioRecorder(): UseAudioRecorderReturn {
-  const [isRecording, setIsRecording] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
-
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const resolveRef = useRef<((blob: Blob | null) => void) | null>(null);
-
-  const cleanup = useCallback(() => {
-    // Stop all tracks
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
+export function wave(samples: Float32Array, rate: number) {
+  const b = new ArrayBuffer(44 + samples.length * 2),
+    v = new DataView(b);
+  function tag(at: number, s: string) {
+    new Uint8Array(b, at, 4).set(new TextEncoder().encode(s));
+  }
+  tag(0, 'RIFF');
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  tag(36, 'data');
+  for (const [at, n] of [
+    [4, b.byteLength - 8],
+    [16, 16],
+    [24, rate],
+    [28, rate * 2],
+    [40, b.byteLength - 44],
+  ])
+    v.setUint32(at, n, true);
+  for (const [at, n] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    v.setUint16(at, n, true);
+  samples.forEach((x, i) =>
+    v.setInt16(44 + 2 * i, Math.min(32767, Math.max(-32768, x * 32768)), true),
+  );
+  return new Blob([b], { type: 'audio/wav' });
+}
+export function quality(chunk: Float32Array) {
+  let power = 0,
+    clipped = 0;
+  for (const x of chunk) {
+    power += x * x;
+    if (Math.abs(x) >= 0.995) clipped++;
+  }
+  return clipped > chunk.length * 0.01
+    ? 'Clipping · lower volume'
+    : power < chunk.length * 0.000004
+      ? 'Very quiet'
+      : 'Signal detected';
+}
+type Feedback = { elapsed: number; quality: string; duration: number };
+export async function capture(
+  input: MediaInput,
+  device: string,
+  signal: AbortSignal,
+  early: AbortSignal,
+  listen: (node: AnalyserNode, f: Feedback) => void,
+) {
+  const devices = navigator.mediaDevices;
+  const tab = input === 'tab',
+    file = typeof input === 'object' ? input : null;
+  if (
+    !window.AudioContext ||
+    !window.AudioWorkletNode ||
+    (!file && !(tab ? devices?.getDisplayMedia : devices?.getUserMedia))
+  )
+    throw new CaptureError(
+      'unsupported',
+      tab
+        ? 'Tab audio unavailable. Try the microphone.'
+        : 'Recording requires HTTPS and Web Audio support.',
+    );
+  const ctx = new AudioContext();
+  const events = new AbortController();
+  let stream: MediaStream | undefined, timer: number | undefined;
+  const cleanup = () => {
+    clearTimeout(timer);
+    if (file) {
+      file.media.pause();
+      file.media.removeAttribute('src');
+      file.media.load();
     }
-
-    // Close audio context
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      audioContextRef.current.close().catch(() => { /* ignore close errors */ });
-      audioContextRef.current = null;
-    }
-
-    mediaRecorderRef.current = null;
-    chunksRef.current = [];
-    setAnalyserNode(null);
-    setIsRecording(false);
-  }, []);
-
-  const startRecording = useCallback(async (): Promise<MediaStream> => {
-    setError(null);
-
-    // Check browser support
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Your browser does not support audio recording.');
-      throw new Error('unsupported');
-    }
-
-    if (typeof MediaRecorder === 'undefined') {
-      setError('Your browser does not support audio recording.');
-      throw new Error('unsupported');
-    }
-
-    const mimeType = getSupportedMimeType();
-    if (!mimeType) {
-      setError('No supported audio format found in this browser.');
-      throw new Error('unsupported');
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-
-      streamRef.current = stream;
-
-      // Set up AnalyserNode for visualization
-      const audioContext = new AudioContext();
-      audioContextRef.current = audioContext;
-      const source = audioContext.createMediaStreamSource(stream);
-      const analyser = audioContext.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.8;
-      source.connect(analyser);
-      setAnalyserNode(analyser);
-
-      // Set up MediaRecorder
-      const recorder = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = recorder;
-      chunksRef.current = [];
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        if (resolveRef.current) {
-          resolveRef.current(blob);
-          resolveRef.current = null;
-        }
-        cleanup();
-      };
-
-      recorder.onerror = () => {
-        setError('Recording failed. Please try again.');
-        if (resolveRef.current) {
-          resolveRef.current(null);
-          resolveRef.current = null;
-        }
-        cleanup();
-      };
-
-      recorder.start(250); // collect data every 250ms
-      setIsRecording(true);
-
-      return stream;
-    } catch (err: unknown) {
-      cleanup();
-
-      if (err instanceof DOMException) {
-        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          setError('Microphone access was denied. Please allow microphone access to identify music.');
-          throw new Error('mic-denied');
-        }
-        if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-          setError('No microphone found. Please connect a microphone and try again.');
-          throw new Error('mic-unavailable');
-        }
-      }
-
-      setError('Could not access the microphone. Please try again.');
-      throw new Error('unknown');
-    }
-  }, [cleanup]);
-
-  const stopRecording = useCallback((): Promise<Blob | null> => {
-    return new Promise((resolve) => {
-      if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
-        resolve(null);
-        return;
-      }
-
-      resolveRef.current = resolve;
-      mediaRecorderRef.current.stop();
+    stream?.getTracks().forEach((t) => {
+      t.onended = null;
+      t.stop();
     });
-  }, []);
-
-  const cancelRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      // Override the onstop so we don't resolve with data
-      mediaRecorderRef.current.onstop = () => {
-        cleanup();
-      };
-      mediaRecorderRef.current.stop();
-    } else {
-      cleanup();
-    }
-    if (resolveRef.current) {
-      resolveRef.current(null);
-      resolveRef.current = null;
-    }
-  }, [cleanup]);
-
-  return {
-    isRecording,
-    startRecording,
-    stopRecording,
-    cancelRecording,
-    error,
-    analyserNode,
+    if (ctx.state !== 'closed') void ctx.close().catch(() => {});
   };
+  signal.addEventListener('abort', cleanup, { once: true });
+  try {
+    const ready = ctx.resume();
+    void ready.catch(() => {});
+    if (!file) {
+      const supported = devices.getSupportedConstraints();
+      const audio: MediaTrackConstraints = device
+        ? { deviceId: { exact: device } }
+        : {};
+      for (const key of [
+        'echoCancellation',
+        'noiseSuppression',
+        'autoGainControl',
+      ] as const)
+        if (supported[key]) audio[key] = false;
+      stream = await (tab
+        ? devices.getDisplayMedia({ video: true, audio: true })
+        : devices.getUserMedia({ audio }));
+      signal.throwIfAborted();
+      if (tab)
+        stream.getVideoTracks?.().forEach((track) => {
+          track.enabled = false;
+        });
+      if (!stream.getAudioTracks().length)
+        throw new CaptureError(
+          'unsupported',
+          'Choose a browser tab with Share audio enabled, or use the microphone.',
+        );
+    }
+    await Promise.race([
+      Promise.all([ready, ctx.audioWorklet.addModule('/capture.js')]),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () =>
+            reject(
+              new CaptureError(
+                'unsupported',
+                'Audio engine unavailable. Try another browser.',
+              ),
+            ),
+          5000,
+        );
+      }),
+    ]);
+    clearTimeout(timer);
+    signal.throwIfAborted();
+    const duration = file ? Math.min(10, file.duration - file.start) : 10;
+    const rate = ctx.sampleRate;
+    if (!Number.isFinite(duration) || duration < 3 || rate > 96000)
+      throw new CaptureError(
+        'unsupported',
+        'Select at least three seconds of compatible audio.',
+      );
+    const samples = new Float32Array(Math.floor(rate * duration));
+    const source = file
+      ? ctx.createMediaElementSource(file.media)
+      : ctx.createMediaStreamSource(new MediaStream(stream!.getAudioTracks()));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    const node = new AudioWorkletNode(ctx, 'sample-capture', {
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      processorOptions: { frames: samples.length },
+    });
+    let count = 0,
+      audible = 0;
+    await new Promise<void>((resolve, reject) => {
+      const finish = () => resolve();
+      const fail = () =>
+        reject(
+          new CaptureError(
+            file ? 'unsupported' : 'mic-unavailable',
+            file
+              ? 'Media decoding stalled or failed.'
+              : 'Audio input disconnected or stalled.',
+          ),
+        );
+      signal.addEventListener('abort', () => reject(signal.reason), {
+        once: true,
+        signal: events.signal,
+      });
+      early.addEventListener(
+        'abort',
+        () => {
+          if (count >= 3 * rate) finish();
+        },
+        { once: true, signal: events.signal },
+      );
+      stream?.getTracks().forEach((t) => {
+        t.onended = fail;
+        if (t.readyState === 'ended') fail();
+      });
+      node.onprocessorerror = fail;
+      timer = window.setTimeout(fail, 16000);
+      node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+        if (signal.aborted || count >= samples.length) return;
+        samples.set(data, count);
+        count += data.length;
+        const level = quality(data);
+        if (level !== 'Very quiet') audible += data.length;
+        listen(analyser, {
+          elapsed: (count * 1000) / rate,
+          duration: duration * 1000,
+          quality: level,
+        });
+        if (count === samples.length) finish();
+      };
+      const connect = () => {
+        if (!signal.aborted)
+          source.connect(analyser).connect(node).connect(ctx.destination);
+      };
+      if (file) {
+        file.media.currentTime = file.start;
+        file.media.onerror = fail;
+        file.media.onended = () => {
+          if (count >= rate * 3) finish();
+        };
+        void file.media.play().then(connect, fail);
+      } else connect();
+      listen(analyser, {
+        elapsed: 0,
+        duration: duration * 1000,
+        quality: 'Checking level',
+      });
+    });
+    node.port.close();
+    if (audible < rate * 0.5)
+      throw new CaptureError(
+        'quality',
+        'Too quiet. Move closer or choose another section.',
+      );
+    return { samples: samples.subarray(0, count), rate };
+  } finally {
+    events.abort();
+    signal.removeEventListener('abort', cleanup);
+    cleanup();
+  }
 }

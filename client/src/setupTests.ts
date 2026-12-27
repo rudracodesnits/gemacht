@@ -1,74 +1,57 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
-
-class MockAudioContext {
-  state = 'suspended';
-  createMediaStreamSource() {
-    return {
-      connect: () => {},
-    };
-  }
-  createAnalyser() {
-    return {
-      fftSize: 256,
-      smoothingTimeConstant: 0.8,
-      frequencyBinCount: 128,
-      getByteFrequencyData: (array: Uint8Array) => {
-        array.fill(128);
-      },
-      connect: () => {},
-    };
-  }
-  close() {
-    this.state = 'closed';
-    return Promise.resolve();
-  }
-}
-
-class MockMediaRecorder {
-  state = 'inactive';
-  stream: any;
-  options: any;
-  onstop: any = null;
-  onerror: any = null;
-  ondataavailable: any = null;
-
-  static isTypeSupported() {
-    return true;
-  }
-
-  constructor(stream: any, options?: any) {
-    this.stream = stream;
-    this.options = options;
-  }
-
-  start() {
-    this.state = 'recording';
-  }
-
-  stop() {
-    this.state = 'inactive';
-    if (this.onstop) {
-      this.onstop({} as any);
-    }
-  }
-}
-
-const mockMediaDevices = {
-  getUserMedia: vi.fn().mockResolvedValue({
-    getTracks: () => [
-      {
-        stop: vi.fn(),
-      },
-    ],
-  }),
+export const stop = vi.fn();
+export const close = vi.fn(async () => {});
+export const track = { stop, readyState: 'live', kind: 'audio' };
+export const stream = {
+  getTracks: () => [track],
+  getAudioTracks: () => [track],
 };
-
-// Assign mocks to global scope
-(globalThis as any).AudioContext = MockAudioContext;
-(globalThis as any).MediaRecorder = MockMediaRecorder;
-
+class NodeMock {
+  connect(target: unknown) {
+    return target;
+  }
+}
+class MockContext {
+  sampleRate = 8000;
+  audioWorklet = { addModule: async () => {} };
+  resume = async () => {};
+  close = close;
+  createAnalyser() {
+    return new NodeMock();
+  }
+  createMediaStreamSource() {
+    return new NodeMock();
+  }
+}
+export let quiet = false;
+export function silence(value: boolean) {
+  quiet = value;
+}
+class Worklet extends NodeMock {
+  port = { onmessage: (_event: { data: Float32Array }) => {}, close: () => {} };
+  constructor() {
+    super();
+    queueMicrotask(() =>
+      this.port.onmessage({
+        data: new Float32Array(32000).fill(quiet ? 0 : 0.1),
+      }),
+    );
+  }
+}
+Object.assign(globalThis, {
+  AudioContext: MockContext,
+  AudioWorkletNode: Worklet,
+  MediaStream: class {},
+});
 Object.defineProperty(navigator, 'mediaDevices', {
-  value: mockMediaDevices,
+  value: {
+    getUserMedia: vi.fn(async () => stream),
+    getSupportedConstraints: () => ({ echoCancellation: true }),
+  },
   writable: true,
 });
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(null);

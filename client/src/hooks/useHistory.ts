@@ -6,7 +6,7 @@ export function identity(t: RecognitionResult) {
   const p = t.providerMetadata;
   return JSON.stringify([
     p?.provider,
-    p?.isrc || p?.acrId || [t.title, t.artist, t.album],
+    p?.isrc || p?.acrId || p?.localId || [t.title, t.artist, t.album],
   ]);
 }
 export function migrate(rows: unknown): HistoryEntry[] {

@@ -1,6 +1,6 @@
 # gemacht
 
-Identify music from the microphone, an authorized shared tab, or a section of a local recording. Your library stays in this browser. The default mock server cycles through simulated results, misses and errors. **Real identification requires your own configured ACRCloud project.**
+Identify music from the microphone, an authorized shared tab, or a section of a local recording. Your library stays in this browser. The default mock server cycles through simulated results, misses and errors. Use the [independent local engine](engine/README.md) with authorized recordings or configure ACRCloud.
 
 [Mobile](docs/screenshots/home390.png) · [Listening](docs/screenshots/live.png) · [Demo result](docs/screenshots/song.png) · [Desktop](docs/screenshots/home1440.png) · [Verification](PROGRESS.md)
 
@@ -20,7 +20,13 @@ In another terminal run `npm --prefix client run dev` and open http://localhost:
 
 Use localhost or trusted HTTPS. A phone opening an HTTP LAN address generally cannot capture audio. For physical device testing use a private trusted HTTPS origin with the same proxy arrangement as production. Never expose Vite or provider credentials publicly.
 
-## Provider configuration
+## Independent recognition
+
+Follow the [engine guide](engine/README.md) to index authorized tracks and start Uvicorn. From the repository root start Express with `RECOGNITION_PROVIDER=local npm --prefix server run dev` and the client with `npm --prefix client run dev`. Open http://localhost:5173 and look for the local-only disclosure. This overrides the existing mock setting without editing server/.env. No ACRCloud credentials are needed. The catalog lives on the server machine. A phone needs network access to that server over a trusted HTTPS frontend.
+
+For a persistent choice set MUSIC_RECOGNITION_PROVIDER in server/.env. RECOGNITION_PROVIDER takes priority. Options are mock, local, acrcloud and hybrid. LOCAL_ENGINE_URL defaults to http://127.0.0.1:8000 and is restricted to loopback. LOCAL_ENGINE_TIMEOUT_MS defaults to 10000. Hybrid starts locally. Only RECOGNITION_FALLBACK=acrcloud plus the user's opt-in checkbox allows forwarding misses, weak evidence or empty-catalog queries. This includes continuous checks until unchecked or reloaded. The API expects X-Allow-ACRCloud set to yes for this consent. Errors and ambiguity do not trigger fallback. Direct acrcloud mode always sends audio externally.
+
+## ACRCloud configuration
 
 Create or use an authorized ACRCloud Audio & Video Recognition project with the relevant music catalog. In server/.env or the server environment set MUSIC_RECOGNITION_PROVIDER=acrcloud, ACRCLOUD_HOST to the project's identify hostname such as identify-eu-west-1.acrcloud.com (no scheme/path), ACRCLOUD_ACCESS_KEY to the project access key and ACRCLOUD_ACCESS_SECRET to the project secret. Restart the server. Missing credentials or an invalid host stop startup. GET /api/health reports the configured provider and artwork setting without contacting ACRCloud. It cannot establish account validity or remaining quota.
 
@@ -36,13 +42,13 @@ No Spotify CDN URLs are inferred. Set MUSICBRAINZ_CONTACT to a public contact em
 - Pick, drop or paste audio/video up to 512 MiB, 3 seconds to 4 hours. Select a start second and preview it. The browser decodes up to 10 seconds for identification in real time. Playback support for WebM, OGG, MP4, M4A, WAV, MP3, FLAC and other containers varies by codec and device. Files without usable audio cannot be identified.
 - Choose **Identify from tab**, select a tab and enable sharing its audio. Some platforms offer no audio. Use the microphone there. The browser may require a video track. It is disabled, never read or uploaded. A short shared capture can continue when the picker focuses the source tab. Closing or suspending the browser may interrupt capture.
 - Input settings let you select a microphone, manage saved clips or explicitly start continuous recognition. This takes up to ten samples or ten minutes with a 30, 60 or 120 second pause after each check. It stops on error, hiding the page, or manual stop. Repeated consecutive matches are suppressed in history. A new audible check can still incur a charge. Session timing reports sample duration, WAV encoding, API round trip, total time including acquisition, bytes and per-request provider calls when known.
-- **History** supports search, favorites, chronological grouping, frequency sorting, deletion and undo. Tools export CSV and JSON. Reimport JSON up to 5 MB to merge by entry ID. CSV is for reporting. Legacy entries retain their original fields. A warning indicates unavailable storage. Back up before clearing site data. Insights use stored ACRCloud matches, excluding simulated and unverified legacy items. Related songs share artists or genres in your own library.
+- **History** supports search, favorites, chronological grouping, frequency sorting, deletion and undo. Tools export CSV and JSON. Reimport JSON up to 5 MB to merge by entry ID. CSV is for reporting. Legacy entries retain their original fields. A warning indicates unavailable storage. Back up before clearing site data. Insights use stored local and ACRCloud matches, excluding simulated and unverified legacy items. Related songs share artists or genres in your own library.
 
 ## Data flow and limits
 
 The Web Audio worklet mixes to mono and bounds sample frames at the context rate (up to 96 kHz). It writes real 16-bit PCM WAV without a compressed recording step. POST /api/recognize receives multipart field audio, filename sample.wav. WAV checks include dimensions, size and duration. Direct Ogg, MPEG, FLAC and audio MP4 submissions have container signature checks only. They are not fully decoded on the server. Clients should send canonical WAV. There is no server-side video extraction.
 
-Audio stays in memory by default. The API forwards samples to the configured live recognition service over HTTPS. Check its contract for processing and retention. Mock mode handles the request locally. The app never saves recordings into gemacht_history. **Save sample for later** explicitly stores up to five clips, which could include conversations, in browser IndexedDB. Expired clips are removed on the next storage check after seven days, including startup and hourly while open. Closed browsers cannot run cleanup. Retry manually online and delete after use. Other people using the same browser profile can access local data.
+Express keeps audio in memory. Local recognition passes samples over loopback and uses temporary decoder files. External recognition forwards samples to ACRCloud over HTTPS. Check its contract for processing and retention. Mock mode handles the request locally. The app never saves recordings into gemacht_history. **Save sample for later** explicitly stores up to five clips, which could include conversations, in browser IndexedDB. Expired clips are removed on the next storage check after seven days, including startup and hourly while open. Closed browsers cannot run cleanup. Retry manually online and delete after use. Other people using the same browser profile can access local data.
 
 Artwork lookups send track metadata to the backend and the ISRC to MusicBrainz. External images and opened streaming destinations contact their respective hosts. Avoid logging requests with bodies, query strings or credentials. No analytics are installed. If either formerly tracked .env ever contained real credentials, rotate them and review repository history before sharing. Removing files from the index leaves previous commits intact.
 

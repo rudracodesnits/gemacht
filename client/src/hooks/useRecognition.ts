@@ -13,7 +13,7 @@ type Job = {
   controller: AbortController;
   early: AbortController;
 };
-export function useRecognition() {
+export function useRecognition(allowExternal = false) {
   const history = useHistory();
   const [state, set] = useState<RecognitionState>({ phase: 'idle' });
   const [analyserNode, analyse] = useState<AnalyserNode | null>(null);
@@ -100,7 +100,7 @@ export function useRecognition() {
           signal.throwIfAborted();
           set({ phase: 'identifying' });
           const sent = performance.now();
-          const response = await recognizeSong(blob, signal);
+          const response = await recognizeSong(blob, signal, allowExternal);
           signal.throwIfAborted();
           const end = performance.now();
           measure(

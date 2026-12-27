@@ -9,4 +9,4 @@ const server = createApp(provider).listen(port, () =>
   console.log('gemacht', provider.name, port),
 );
 server.requestTimeout = 20000;
-server.setTimeout(25000);
+server.setTimeout(provider.name === 'hybrid' ? 32000 : 25000);

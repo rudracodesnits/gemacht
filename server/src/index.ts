@@ -48,7 +48,7 @@ export function createApp(provider: MusicRecognitionProvider) {
     cors({
       origin: CLIENT_ORIGIN,
       methods: ['POST', 'GET'],
-      allowedHeaders: ['Content-Type'],
+      allowedHeaders: ['Content-Type', 'X-Allow-ACRCloud'],
       maxAge: 86400,
     }),
   );
@@ -80,6 +80,9 @@ export function createApp(provider: MusicRecognitionProvider) {
       status: 'ok',
       availability: 'configured',
       provider: provider.name,
+      fallback:
+        provider.name === 'hybrid' &&
+        process.env.RECOGNITION_FALLBACK === 'acrcloud',
       artwork: !!process.env.MUSICBRAINZ_CONTACT,
     });
   });

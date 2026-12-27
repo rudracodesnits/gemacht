@@ -101,13 +101,18 @@ export function createRecognizeRouter(provider: MusicRecognitionProvider) {
         fail(400, 'Unsupported audio format or invalid sample.');
         return;
       }
-      const key = createHash('sha256').update(buffer).digest('hex');
+      const consent =
+        provider.name === 'hybrid' && req.get('X-Allow-ACRCloud') === 'yes';
+      const key =
+        String(consent) + createHash('sha256').update(buffer).digest('hex');
       let item = pending.get(key);
       const requests = item ? 0 : 1;
       if (!item) {
         const controller = new AbortController();
         const job = Promise.resolve()
-          .then(() => provider.recognize(buffer, mimetype, controller.signal))
+          .then(() =>
+            provider.recognize(buffer, mimetype, controller.signal, consent),
+          )
           .finally(() => {
             if (pending.get(key)?.controller === controller)
               pending.delete(key);
@@ -132,7 +137,12 @@ export function createRecognizeRouter(provider: MusicRecognitionProvider) {
                 ? (statuses[result.code ?? ''] ?? 502)
                 : 200,
             )
-            .json({ ...result, provider: provider.name, requests });
+            .json({
+              ...result,
+              provider:
+                result.result?.providerMetadata.provider ?? provider.name,
+              requests: requests * (result.requests ?? 1),
+            });
       } catch {
         if (!signal.signal.aborted) fail(500, 'Recognition failed.');
       }

@@ -26,6 +26,8 @@ export type ErrorType =
 export interface RecognitionResult {
   providerMetadata?: {
     provider?: string;
+    localId?: number;
+    processingTimeMs?: number;
     acrId?: string;
     score?: number;
     isrc?: string;

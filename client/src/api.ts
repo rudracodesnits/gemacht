@@ -36,6 +36,7 @@ export function validTrack(t: RecognitionResult) {
 export async function recognizeSong(
   blob: Blob,
   parent: AbortSignal,
+  allowExternal = false,
 ): Promise<RecognitionApiResponse> {
   const fail = (code: ErrorType, message: string): RecognitionApiResponse => ({
     code,
@@ -52,10 +53,11 @@ export async function recognizeSong(
     return fail('unsupported', 'Expected a WAV sample.');
   const body = new FormData();
   body.append('audio', blob, 'sample.wav');
-  const deadline = AbortSignal.timeout(22000);
+  const deadline = AbortSignal.timeout(allowExternal ? 30000 : 22000);
   try {
     const res = await fetch(API_BASE + '/recognize', {
       method: 'POST',
+      headers: allowExternal ? { 'X-Allow-ACRCloud': 'yes' } : undefined,
       body,
       signal: AbortSignal.any([parent, deadline]),
     });

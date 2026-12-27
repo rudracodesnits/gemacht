@@ -80,6 +80,13 @@ export function SongResult({
   ).slice(0, 5);
   return (
     <section className="stack result">
+      {p?.provider === 'local' && (
+        <b className="tag">
+          Local match · {clock((p.positionMs ?? 0) / 1000)} ·{' '}
+          {p.processingTimeMs} ms
+        </b>
+      )}
+      {p?.provider === 'acrcloud' && <b className="tag">ACRCloud match</b>}
       {p?.provider === 'mock' && <b className="tag">Demo result · simulated</b>}
       <div className="cover">
         {art && !failed ? (

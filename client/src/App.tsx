@@ -26,6 +26,7 @@ export function Icon({ path }: { path: string }) {
   );
 }
 export function App() {
+  const [consent, allow] = useState(false);
   const {
     state,
     startIdentification: start,
@@ -37,7 +38,7 @@ export function App() {
     session,
     sample,
     notice,
-  } = useRecognition();
+  } = useRecognition(consent);
   const [open, show] = useState(false),
     [selected, select] = useState<RecognitionResult | null>(null);
   const [settings, toggle] = useState(false),
@@ -45,7 +46,11 @@ export function App() {
     [devices, list] = useState<MediaDeviceInfo[]>([]);
   const [file, choose] = useState<File | null>(null),
     [seconds, interval] = useState(60);
-  const [health, report] = useState<{ provider: string; artwork: boolean }>();
+  const [health, report] = useState<{
+    provider: string;
+    artwork: boolean;
+    fallback?: boolean;
+  }>();
   const [saved, clips] = useState<Saved[]>([]),
     [message, say] = useState('');
   const picker = useRef<HTMLInputElement>(null);
@@ -366,6 +371,18 @@ export function App() {
         )}
       </main>
       <footer>
+        {health?.fallback && (
+          <label>
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={consent}
+              onChange={(e) => allow(e.target.checked)}
+            />{' '}
+            Allow sending unmatched audio to ACRCloud, including continuous
+            checks, until unchecked or reloaded
+          </label>
+        )}
         {health?.provider === 'mock' && (
           <b className="tag">Demo mode · simulated results</b>
         )}
@@ -376,7 +393,11 @@ export function App() {
             ? 'the demo server'
             : health?.provider === 'acrcloud'
               ? 'ACRCloud via gemacht'
-              : 'the configured recognition service'}
+              : health?.provider === 'local' || health?.provider === 'hybrid'
+                ? consent
+                  ? 'the local catalog first, then ACRCloud for misses'
+                  : 'the local recognition engine only'
+                : 'the configured recognition service'}
           . Saved only if you choose.
         </span>
       </footer>

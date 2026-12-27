@@ -69,8 +69,8 @@ export function HistoryPanel({
       (x, y) => counts.get(identity(y))! - counts.get(identity(x))!,
     );
   }
-  const real = l.entries.filter(
-    (x) => x.providerMetadata?.provider === 'acrcloud',
+  const real = l.entries.filter((x) =>
+    ['acrcloud', 'local'].includes(x.providerMetadata?.provider ?? ''),
   );
   const session = l.entries.find((x) => x.session)?.session;
   function remove(id?: string) {
@@ -121,7 +121,7 @@ export function HistoryPanel({
       <details>
         <summary>Insights & library tools</summary>
         <p>
-          {real.length} ACRCloud matches · {new Set(real.map(identity)).size}{' '}
+          {real.length} catalog matches · {new Set(real.map(identity)).size}{' '}
           tracks
         </p>
         {[

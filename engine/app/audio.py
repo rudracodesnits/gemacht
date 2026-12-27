@@ -1,5 +1,6 @@
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 import numpy as np
 
 
@@ -56,6 +57,7 @@ def decode(path, rate, limit=12):
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         timeout=6 if limit <= 12 else 90,

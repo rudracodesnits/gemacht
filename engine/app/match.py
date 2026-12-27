@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
-from itertools import groupby
+from itertools import groupby, islice
+
 from .features import extract
 
 
@@ -18,7 +19,7 @@ def identify(cat, x, tolerance=1, min_votes=10, debug=None):
     votes = defaultdict(list)
     total = 0
     for k, rows in groupby(cat.lookup(query), lambda row: row[0]):
-        hits = list(rows)
+        hits = list(islice(rows, 25))
         if len(hits) > 24 or len(query[k]) > 4:
             continue
         for _, track, ref in hits:
@@ -43,16 +44,16 @@ def identify(cat, x, tolerance=1, min_votes=10, debug=None):
             * concentration**0.5
         )
         ranked.append(
-            dict(
-                id=track,
-                score=round(score, 3),
-                alignedMatches=len(aligned),
-                unique=unique,
-                anchors=len(anchors),
-                coverage=coverage,
-                concentration=concentration,
-                offsetSeconds=max(0, center * c.hop / c.rate),
-            )
+            {
+                "id": track,
+                "score": round(score, 3),
+                "alignedMatches": len(aligned),
+                "unique": unique,
+                "anchors": len(anchors),
+                "coverage": coverage,
+                "concentration": concentration,
+                "offsetSeconds": max(0, center * c.hop / c.rate),
+            }
         )
         if debug is not None:
             debug.setdefault("histograms", {})[track] = histogram

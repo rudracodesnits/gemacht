@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+
 from .store import Catalog
 
 
@@ -43,7 +44,8 @@ def main():
         paths = (
             f
             for f in Path(a.directory).rglob("*")
-            if f.suffix.lower()[1:] in "wav mp3 flac ogg webm m4a aac mp4".split()
+            if f.suffix.lower()[1:]
+            in ["wav", "mp3", "flac", "ogg", "webm", "m4a", "aac", "mp4"]
         )
     else:
         paths = [a.file]
@@ -61,7 +63,7 @@ def main():
                 ),
                 flush=True,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate a failed file in a batch
             print("Failed", path, str(exc))
             failures += 1
     if failures:

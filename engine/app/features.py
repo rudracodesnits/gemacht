@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+
 import numpy as np
 from scipy.fft import rfft
 from scipy.ndimage import maximum_filter

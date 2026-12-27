@@ -1,8 +1,10 @@
 import numpy as np
 import soundfile as sf
+
 from app.audio import decode
-from app.store import Catalog
 from app.match import identify
+from app.store import Catalog
+
 from .signals import signal
 
 
@@ -26,7 +28,10 @@ def test_acceptance(tmp_path):
             assert status != "success"
 
 
-import pytest, sqlite3
+import sqlite3
+
+import pytest
+
 from app.features import Config, extract, spectrum
 
 
@@ -82,3 +87,32 @@ def test_features(tmp_path):
     p.write_bytes(b"fake")
     with pytest.raises(ValueError):
         decode(p, 11025)
+
+
+@pytest.mark.parametrize("ext", ["mp3", "flac", "ogg", "webm", "m4a", "aac", "mp4"])
+def test_formats(tmp_path, ext):
+    import subprocess
+
+    p = tmp_path / "q.wav"
+    sf.write(p, signal(8, 3), 11025)
+    dest = p.with_suffix("." + ext)
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(p), str(dest)], check=True
+    )
+    assert len(decode(dest, 11025)) >= 3 * 11025 - 1024
+
+
+def test_repetitive_and_sweep_rejection(tmp_path):
+    from scipy.signal import chirp
+
+    cat = Catalog(tmp_path / "test.db")
+    path = tmp_path / "track.wav"
+    sf.write(path, signal(15), 11025)
+    cat.index(path)
+    t = np.arange(55125) / 11025
+    for x in (
+        np.sin(2 * np.pi * 660 * t),
+        chirp(t, 100, 5, 4000),
+        np.random.default_rng(77).normal(size=t.size),
+    ):
+        assert identify(cat, x)[0] != "success"

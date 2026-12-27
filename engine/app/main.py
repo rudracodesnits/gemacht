@@ -1,15 +1,23 @@
-import asyncio, os, secrets, subprocess, tempfile, time
+import asyncio
+import os
+import secrets
+import subprocess
+import tempfile
+import time
 from contextlib import closing
 from pathlib import Path
-from fastapi import FastAPI, Request, Depends, Header, HTTPException
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
 from .audio import decode
-from .store import Catalog
 from .match import identify
+from .store import Catalog
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 busy = asyncio.Semaphore(1)
+uploads = asyncio.Semaphore(2)
 
 
 def error(code, message):
@@ -20,13 +28,17 @@ def error(code, message):
 async def limit(req: Request, call_next):
     if req.method == "POST":
         length = req.headers.get("content-length", "")
-        if not length.isdecimal() or not 0 < int(length) <= 4901000:
+        if len(length) > 8 or not length.isdecimal() or not 0 < int(length) <= 4901000:
             return error(413, "Invalid request length")
-        try:
-            async with asyncio.timeout(10):
-                await req.body()
-        except TimeoutError:
-            return error(408, "Upload timed out")
+        if uploads.locked():
+            return error(503, "Too many uploads")
+        async with uploads:
+            try:
+                async with asyncio.timeout(10):
+                    await req.body()
+            except TimeoutError:
+                return error(408, "Upload timed out")
+            return await call_next(req)
     return await call_next(req)
 
 
@@ -90,7 +102,7 @@ async def run(fn, *args, timeout=10):
         return error(504, "Processing timeout")
     except (ValueError, subprocess.CalledProcessError):
         return error(422, "Invalid media, duration or index configuration")
-    except Exception:
+    except Exception:  # noqa: BLE001 - never expose paths or decoder details
         return error(500, "Engine unavailable")
 
 
@@ -123,28 +135,28 @@ def recognize(data, debug=False):
         info = {} if debug else None
         cat.db.execute("BEGIN")
         reason, rank = identify(cat, x, debug=info)
-        out = dict(
-            status="success" if reason == "success" else "no_match",
-            provider="local",
-            reason=reason,
-            processingTimeMs=round((time.perf_counter() - start) * 1000, 2),
-        )
+        out = {
+            "status": "success" if reason == "success" else "no_match",
+            "provider": "local",
+            "reason": reason,
+            "processingTimeMs": round((time.perf_counter() - start) * 1000, 2),
+        }
         if reason == "success":
             best = rank[0]
             t = cat.db.execute(
                 "select * from tracks where id=?", (best["id"],)
             ).fetchone()
             out.update(
-                track=dict(
-                    id=t["id"],
-                    title=t["title"],
-                    artist=t["artist"],
-                    album=t["album"],
-                    durationMs=round(t["duration"] * 1000),
-                    releaseDate=t["release_date"],
-                    genres=[t["genre"]] if t["genre"] else [],
-                    albumArt=t["artwork_reference"],
-                ),
+                track={
+                    "id": t["id"],
+                    "title": t["title"],
+                    "artist": t["artist"],
+                    "album": t["album"],
+                    "durationMs": round(t["duration"] * 1000),
+                    "releaseDate": t["release_date"],
+                    "genres": [t["genre"]] if t["genre"] else [],
+                    "albumArt": t["artwork_reference"],
+                },
                 match=best,
             )
         if debug:
@@ -164,3 +176,18 @@ async def query(req: Request):
     else:
         data = await req.body()
     return await run(recognize, data)
+
+
+if os.getenv("ENGINE_DEV") == "1":
+    from fastapi.responses import FileResponse
+
+    @app.get("/dev")
+    def playground():
+        return FileResponse(
+            Path(__file__).with_name("playground.html"),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/dev/analyze", dependencies=[Depends(admin)])
+    async def analyze(req: Request):
+        return await run(recognize, await req.body(), True)

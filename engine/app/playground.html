@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>gemacht · Local lab</title>
+<style>
+body{max-width:960px;margin:auto;padding:2em;background:#090d17;color:#eef;font:16px system-ui}
+button,input{padding:.8em;background:#242744;color:white;border:none;border-radius:8px}canvas{display:block;width:100%;background:#121828;margin:1em 0}pre{white-space:pre-wrap;color:#7de7dc}small{color:#b9bed4}
+</style>
+<h1>gemacht · Local lab</h1>
+<input id="token" type="password" placeholder="Admin token" autocomplete="off">
+<input type="file" id="clip" accept="audio/*,video/*"><button id="analyze">Analyze</button>
+<p id="summary" role="status"></p>
+<small>Amplitude over time</small><canvas width="1000" height="96" id="wave"></canvas>
+<small>Log magnitude · frequency rises upward. Turquoise points are spectral maxima. Lines connect anchor and target frequencies.</small>
+<canvas width="1000" height="320" id="map"></canvas>
+<small>Votes by time offset for the strongest candidate. A concentrated spike supports a match.</small>
+<canvas width="1000" height="110" id="votes"></canvas>
+<pre id="ranking"></pre>
+<h2>Catalog</h2>
+<input id="path" placeholder="Relative path inside library"><button id="add">Index</button><button id="list">List tracks</button>
+<div id="tracks"></div>
+<script>
+const el=id=>document.getElementById(id)
+async function call(url,method='GET',body,headers={}){
+const r=await fetch(url,{method,body,headers:{Authorization:'Bearer '+el('token').value,...headers}})
+if(!r.ok)throw Error('Request failed '+r.status)
+return r.json()
+}
+function canvas(id){
+const c=el(id).getContext('2d');c.clearRect(0,0,1000,400);c.fillStyle='#5ceadf';return c
+}
+el('analyze').onclick=async()=>{
+const file=el('clip').files[0]
+if(!file)return
+const r=await call('/dev/analyze','POST',file)
+const d=r.debug,w=canvas('wave'),m=canvas('map'),v=canvas('votes')
+el('summary').textContent=[r.reason,r.track?.title,r.processingTimeMs+' ms',d.points.length+' peaks',d.pairs.length+' keys'].filter(Boolean).join(' · ')
+d.wave.forEach((a,i)=>w.fillRect(2*i,48-a*46,2,92*a))
+const dx=1000/d.image.length, y=f=>319-f*320/1024
+d.image.forEach((row,i)=>row.forEach((a,j)=>{m.fillStyle='rgb('+a+','+a*.6+','+(a+28)+')';m.fillRect(i*dx,y(j*4),dx+1,2)}))
+m.strokeStyle='#99ecff42';m.beginPath()
+for(const [k,t,u] of d.pairs){m.moveTo(t*dx,y((k>>>22)*d.fq));m.lineTo(u*dx,y(((k>>>11)&2047)*d.fq))}
+m.stroke();m.fillStyle='#55ffe0'
+for(const [t,f] of d.points)m.fillRect(t*dx-2,y(f)-2,4,4)
+const bins=Object.entries(d.histogram),xs=bins.map(([k])=>Number(k)),min=Math.min(...xs),max=Math.max(...xs),peak=Math.max(...Object.values(d.histogram))
+for(const [k,n] of bins)v.fillRect((Number(k)-min)*995/(max-min||1),110,4,-105*n/peak)
+el('ranking').textContent='Offsets in seconds '+(bins.length?(min*d.hop).toFixed(2)+' to '+(max*d.hop).toFixed(2):'—')+'\n'+d.candidates.map(a=>'#'+a.id+' · '+a.alignedMatches+' aligned · '+a.offsetSeconds.toFixed(3)+'s · score '+a.score).join('\n')
+}
+async function list(){
+const div=el('tracks');div.replaceChildren()
+let after=0
+async function more(){
+const rows=await call('/catalog/tracks?after='+after)
+for(const t of rows){const p=document.createElement('p'),b=document.createElement('button')
+p.textContent=t.title+' · '+t.artist+' · '+t.fingerprint_count+' keys '
+b.textContent='Remove';b.onclick=async()=>{if(confirm('Remove this index entry?')){await call('/catalog/tracks/'+t.id,'DELETE');p.remove()}}
+p.append(b);div.append(p);after=t.id}
+if(rows.length===100){const b=document.createElement('button');b.textContent='More';b.onclick=()=>{b.remove();more()};div.append(b)}
+}
+await more()
+}
+el('list').onclick=list
+el('add').onclick=async()=>{await call('/catalog/index','POST',JSON.stringify({path:el('path').value}),{'Content-Type':'application/json'});await list()}
+window.onunhandledrejection=e=>el('summary').textContent=e.reason.message
+</script>

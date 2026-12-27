@@ -1,12 +1,19 @@
-from pathlib import Path
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
 from dataclasses import asdict
-import sqlite3, json, hashlib, subprocess, os
-from .features import Config, extract
+from pathlib import Path
+
 from .audio import decode, format_of
+from .features import Config, extract
+
+DEFAULT_CONFIG = Config()
 
 
 class Catalog:
-    def __init__(self, path=None, c=Config()):
+    def __init__(self, path=None, c=DEFAULT_CONFIG):
         self.c = c
         self.db = d = sqlite3.connect(
             path or os.getenv("ENGINE_DB", "catalog.sqlite"), timeout=4
@@ -63,7 +70,7 @@ class Catalog:
             return same[0]
         x = decode(path, self.c.rate, 900)
         _, pairs = extract(x, self.c)
-        keys = set((k, t) for k, t, _ in pairs)
+        keys = {(k, t) for k, t, _ in pairs}
         if len(keys) < 15:
             raise ValueError("Insufficient landmarks")
         tags = (

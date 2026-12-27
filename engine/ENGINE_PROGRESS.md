@@ -1,0 +1,2 @@
+A passed standalone before integration. Three 22s synthetic references, random 5s excerpt at 1.944s matched #2 at 1.950s, unrelated rejected. 11025 Hz Hann 2048/256 fan-out 8. Next B robustness and SQLite tests, then C–E integration, benchmarking and tools. Physical microphone and real music untested.
+B passed synthetic noise, ambiguous duplicate, interrupted transaction, feature and migration tests. C FastAPI routes passed, 5 pytest cases total with local sockets. Next integrate Express and React.
